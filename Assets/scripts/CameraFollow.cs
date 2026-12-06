@@ -16,6 +16,12 @@ public class CameraFollow : MonoBehaviour
     [Tooltip("If true, the camera rotates to stay behind the direction the snake is facing. If false (default), keeps a steady perspective.")]
     [SerializeField] private bool followSnakeRotation = false;
 
+    [Header("Terrain")]
+    [Tooltip("Minimum clearance above hills and mountains so the camera never goes inside them.")]
+    [SerializeField] private float groundClearance = 2f;
+
+    private float terrainLift;
+
     private void Start()
     {
         if (target == null)
@@ -67,11 +73,19 @@ public class CameraFollow : MonoBehaviour
 
     private Vector3 CalculateDesiredPosition()
     {
-        if (followSnakeRotation)
-        {
-            return target.position + target.rotation * offset;
-        }
-        return target.position + offset;
+        Vector3 position = followSnakeRotation
+            ? target.position + target.rotation * offset
+            : target.position + offset;
+
+        // Rise over mountains behind the snake (instantly, to avoid clipping) and ease back down
+        Vector3 midpoint = Vector3.Lerp(position, target.position, 0.5f);
+        float groundY = Mathf.Max(InfiniteWorld.HeightAt(position), InfiniteWorld.HeightAt(midpoint)) + groundClearance;
+        float neededLift = Mathf.Max(0f, groundY - position.y);
+        terrainLift = neededLift >= terrainLift
+            ? neededLift
+            : Mathf.Lerp(terrainLift, neededLift, 1f - Mathf.Exp(-3f * Time.deltaTime));
+        position.y += terrainLift;
+        return position;
     }
 
     private Quaternion CalculateDesiredRotation(Vector3 currentPosition)

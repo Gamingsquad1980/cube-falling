@@ -1,8 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Spawns apples at different locations across the arena and maintains
-// strictly between 1 and 3 apples in the scene at any given time.
+// Spawns apples on the ground around the snake (the world is endless, so apples follow
+// the player) and maintains strictly between 1 and 3 apples in the scene at any given time.
+// Apples left far behind are removed so new ones appear nearby.
 public class AppleSpawner : MonoBehaviour
 {
     public static AppleSpawner Instance { get; private set; }
@@ -11,9 +12,11 @@ public class AppleSpawner : MonoBehaviour
     [SerializeField, Range(1, 3)] private int minApples = 1;
     [SerializeField, Range(1, 3)] private int maxApples = 3;
 
-    [Header("Arena Bounds")]
-    [SerializeField] private Vector2 arenaHalfSize = new Vector2(8.5f, 4f);
-    [SerializeField] private float appleHeight = 0.45f;
+    [Header("Spawn Area (around the player)")]
+    [SerializeField] private float minSpawnDistance = 4f;
+    [SerializeField] private float maxSpawnDistance = 16f;
+    [SerializeField] private float despawnDistance = 45f;
+    [SerializeField] private float appleHeight = 0.45f; // above the ground
 
     [Header("Spawn Timing")]
     [SerializeField] private float minSpawnDelay = 1.5f;
@@ -29,7 +32,6 @@ public class AppleSpawner : MonoBehaviour
     private Transform playerTransform;
 
     public IReadOnlyList<Apple> ActiveApples => activeApples;
-    public Vector2 ArenaHalfSize => arenaHalfSize;
 
     private void Awake()
     {
@@ -76,6 +78,21 @@ public class AppleSpawner : MonoBehaviour
     {
         // Purge any destroyed references
         activeApples.RemoveAll(a => a == null);
+
+        // Remove apples the player has left far behind
+        if (playerTransform != null)
+        {
+            for (int i = activeApples.Count - 1; i >= 0; i--)
+            {
+                Vector3 offset = activeApples[i].transform.position - playerTransform.position;
+                offset.y = 0f;
+                if (offset.sqrMagnitude > despawnDistance * despawnDistance)
+                {
+                    Destroy(activeApples[i].gameObject);
+                    activeApples.RemoveAt(i);
+                }
+            }
+        }
 
         // Rule: Only 1-3 apples at any given time.
         // If below minimum (e.g. player ate an apple leaving 0), immediately spawn one!
@@ -161,22 +178,18 @@ public class AppleSpawner : MonoBehaviour
 
     private Vector3 FindValidSpawnPosition()
     {
-        Vector3 pos = Vector3.zero;
+        Vector3 center = playerTransform != null ? playerTransform.position : Vector3.zero;
+        Vector3 pos = center;
         int maxAttempts = 20;
 
         for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
-            pos = new Vector3(
-                Random.Range(-arenaHalfSize.x, arenaHalfSize.x),
-                appleHeight,
-                Random.Range(-arenaHalfSize.y, arenaHalfSize.y)
-            );
-
-            // Keep away from player's current position so it doesn't pop in right on top of the head
-            if (playerTransform != null && Vector3.Distance(pos, playerTransform.position) < 2.2f)
-            {
-                continue;
-            }
+            // Random point in a ring around the player, so it never pops in right on the head
+            Vector2 dir = Random.insideUnitCircle.normalized;
+            if (dir == Vector2.zero) dir = Vector2.up;
+            float distance = Random.Range(minSpawnDistance, maxSpawnDistance);
+            pos = new Vector3(center.x + dir.x * distance, 0f, center.z + dir.y * distance);
+            pos.y = InfiniteWorld.SurfaceAt(pos) + appleHeight; // floats on swamp water
 
             // Keep distance between multiple apples
             bool tooClose = false;

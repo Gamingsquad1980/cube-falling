@@ -1141,7 +1141,7 @@ MonoBehaviour:
   raindropPrefab: {fileID: 5365902794158492860, guid: a7e6d13004839a64baae8e78fe09bdc3, type: 3}
   dropsPerSecond: 100
   spawnHeight: 12
-  spawnAreaSize: {x: 18, y: 0}
+  spawnAreaSize: {x: 30, y: 30}
   maxActiveRaindrops: 500
   prewarmCount: 100
 --- !u!4 &1985045917

@@ -13,6 +13,7 @@ public class RainSpawner : MonoBehaviour
     private float spawnTimer;
     private int activeRaindrops;
     private ObjectPool<rainScript> raindropPool;
+    private Transform player;
 
     private void Awake()
     {
@@ -52,6 +53,17 @@ public class RainSpawner : MonoBehaviour
 
     private void Update()
     {
+        // Rain follows the snake around the endless world
+        if (player == null)
+        {
+            playerscript p = FindFirstObjectByType<playerscript>();
+            if (p != null) player = p.transform;
+        }
+        if (player != null)
+        {
+            transform.position = player.position;
+        }
+
         if (dropsPerSecond <= 0f || activeRaindrops >= maxActiveRaindrops)
         {
             spawnTimer = 0f;
@@ -75,13 +87,15 @@ public class RainSpawner : MonoBehaviour
             return;
         }
 
-        Vector3 offset = new Vector3(
+        Vector3 position = transform.position + new Vector3(
             Random.Range(-spawnAreaSize.x * 0.5f, spawnAreaSize.x * 0.5f),
-            spawnHeight,
+            0f,
             Random.Range(-spawnAreaSize.y * 0.5f, spawnAreaSize.y * 0.5f));
+        // Start above whichever is higher: the snake or the ground here (e.g. a mountain)
+        position.y = Mathf.Max(transform.position.y, InfiniteWorld.HeightAt(position)) + spawnHeight;
 
         rainScript raindrop = raindropPool.Get();
-        raindrop.transform.SetPositionAndRotation(transform.position + offset, Quaternion.identity);
+        raindrop.transform.SetPositionAndRotation(position, Quaternion.identity);
         raindrop.PrepareForSpawn();
         raindrop.gameObject.SetActive(true);
         activeRaindrops++;
@@ -92,8 +106,7 @@ public class RainSpawner : MonoBehaviour
         GameObject instance = Instantiate(
             raindropPrefab,
             transform.position + Vector3.up * spawnHeight,
-            Quaternion.identity,
-            transform);
+            Quaternion.identity); // not parented, so drops aren't dragged along as the spawner follows the player
         rainScript raindrop = instance.GetComponent<rainScript>();
         raindrop.SetSpawner(this);
         instance.SetActive(false);

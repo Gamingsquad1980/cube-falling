@@ -14,8 +14,17 @@ public class SnakeBody : MonoBehaviour
     private readonly List<Transform> segments = new List<Transform>();
     private readonly List<Vector3> path = new List<Vector3>(); // path[0] = most recent head position
     private Collider headCollider;
+    private Material stripeMaterial; // optional; every other segment uses it for a striped pattern
 
     public int SegmentCount => segments.Count;
+    public IReadOnlyList<Transform> Segments => segments;
+
+    // Lets enemy snakes use their own colours: a main colour and an optional stripe colour
+    public void SetSegmentMaterials(Material main, Material stripe)
+    {
+        segmentMaterial = main;
+        stripeMaterial = stripe;
+    }
 
     private void Awake()
     {
@@ -51,6 +60,10 @@ public class SnakeBody : MonoBehaviour
 
         Renderer headRenderer = GetComponent<Renderer>();
         Material material = segmentMaterial != null ? segmentMaterial : headRenderer != null ? headRenderer.sharedMaterial : null;
+        if (stripeMaterial != null && segments.Count % 2 == 1)
+        {
+            material = stripeMaterial;
+        }
         if (material != null)
         {
             segment.GetComponent<Renderer>().sharedMaterial = material;

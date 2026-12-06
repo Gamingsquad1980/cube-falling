@@ -2,15 +2,18 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Renders a radar/minimap at the bottom-left of the game screen,
-// showing the arena boundaries, active apple locations (red pulsing dots),
-// and the snake head position (green dot).
+// Renders a radar/minimap at the bottom-left of the game screen, centred on the snake
+// head (green dot). Active apples are red pulsing dots and enemy snakes are purple
+// diamonds (they blink when hunting you). Anything outside the radar's range is pinned
+// to its edge so it points the way across the endless world.
 public class MinimapUI : MonoBehaviour
 {
     [Header("Minimap Dimensions")]
-    [SerializeField] private Vector2 mapSize = new Vector2(160f, 80f); // 2:1 aspect ratio matches 20x10 ground
+    [SerializeField] private Vector2 mapSize = new Vector2(300f, 200f);
     [SerializeField] private Vector2 screenOffset = new Vector2(24f, 24f); // offset from bottom-left
     [SerializeField] private float padding = 6f;
+    [Tooltip("World distance shown from the centre of the radar to its edges (x = left/right, y = forward/back).")]
+    [SerializeField] private Vector2 radarRange = new Vector2(48f, 32f); // same 3:2 shape as the map
 
     [Header("Colors")]
     [SerializeField] private Color backgroundColor = new Color(0.06f, 0.08f, 0.12f, 0.82f);
@@ -18,16 +21,19 @@ public class MinimapUI : MonoBehaviour
     [SerializeField] private Color gridColor = new Color(1f, 1f, 1f, 0.06f);
     [SerializeField] private Color appleBlipColor = new Color(1f, 0.22f, 0.22f, 1f);
     [SerializeField] private Color playerBlipColor = new Color(0.2f, 0.95f, 0.35f, 1f);
+    [SerializeField] private Color enemyBlipColor = new Color(0.85f, 0.35f, 1f, 1f);
 
     [Header("Blip Sizes")]
-    [SerializeField] private float appleBlipSize = 10f;
+    [SerializeField] private float appleBlipSize = 11f;
     [SerializeField] private float playerBlipSize = 12f;
+    [SerializeField] private float enemyBlipSize = 9f;
 
     private RectTransform mapContainer;
     private RectTransform appleContainer;
     private RectTransform playerBlipRect;
     private Image playerBlipImage;
     private readonly List<RectTransform> appleBlipPool = new List<RectTransform>();
+    private readonly List<Image> enemyBlipPool = new List<Image>();
 
     private AppleSpawner appleSpawner;
     private playerscript player;
@@ -135,11 +141,11 @@ public class MinimapUI : MonoBehaviour
         textRect.anchorMax = new Vector2(0f, 1f);
         textRect.pivot = new Vector2(0f, 1f);
         textRect.anchoredPosition = new Vector2(6f, -4f);
-        textRect.sizeDelta = new Vector2(60f, 16f);
+        textRect.sizeDelta = new Vector2(120f, 22f);
 
         Text text = textObj.AddComponent<Text>();
         text.text = "MAP";
-        text.fontSize = 9;
+        text.fontSize = 14;
         Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         if (font == null)
         {
@@ -166,13 +172,13 @@ public class MinimapUI : MonoBehaviour
             player = FindFirstObjectByType<playerscript>();
         }
 
-        Vector2 arenaHalf = appleSpawner != null ? appleSpawner.ArenaHalfSize : new Vector2(8.5f, 4f);
+        Vector3 center = player != null ? player.transform.position : Vector3.zero;
 
-        // 1. Update Player Blip
+        // 1. Update Player Blip (always in the middle of the radar)
         if (player != null && playerBlipRect != null)
         {
             playerBlipRect.gameObject.SetActive(true);
-            playerBlipRect.anchoredPosition = WorldToMinimap(player.transform.position, arenaHalf);
+            playerBlipRect.anchoredPosition = WorldToMinimap(center, center);
             playerBlipRect.localRotation = Quaternion.Euler(0f, 0f, -player.transform.eulerAngles.y);
         }
         else if (playerBlipRect != null)
@@ -183,6 +189,8 @@ public class MinimapUI : MonoBehaviour
         // 2. Update Apple Blips
         IReadOnlyList<Apple> apples = appleSpawner != null ? appleSpawner.ActiveApples : null;
         int activeCount = apples != null ? apples.Count : 0;
+
+        UpdateEnemyBlips(center);
 
         // Ensure we have enough blips in pool
         while (appleBlipPool.Count < activeCount)
@@ -198,7 +206,7 @@ public class MinimapUI : MonoBehaviour
             if (i < activeCount && apples[i] != null)
             {
                 blip.gameObject.SetActive(true);
-                blip.anchoredPosition = WorldToMinimap(apples[i].WorldPosition, arenaHalf);
+                blip.anchoredPosition = WorldToMinimap(apples[i].WorldPosition, center);
                 blip.localScale = new Vector3(pulse, pulse, 1f);
             }
             else
@@ -208,10 +216,45 @@ public class MinimapUI : MonoBehaviour
         }
     }
 
-    private Vector2 WorldToMinimap(Vector3 worldPos, Vector2 arenaHalf)
+    private void UpdateEnemyBlips(Vector3 center)
     {
-        float normX = Mathf.Clamp01((worldPos.x + arenaHalf.x) / (arenaHalf.x * 2f));
-        float normY = Mathf.Clamp01((worldPos.z + arenaHalf.y) / (arenaHalf.y * 2f));
+        int count = EnemySnake.All.Count;
+        while (enemyBlipPool.Count < count)
+        {
+            GameObject blipObj = new GameObject("EnemyBlip");
+            RectTransform rt = blipObj.AddComponent<RectTransform>();
+            rt.SetParent(appleContainer, false);
+            rt.sizeDelta = new Vector2(enemyBlipSize, enemyBlipSize);
+            rt.localRotation = Quaternion.Euler(0f, 0f, 45f); // diamond
+            Image img = blipObj.AddComponent<Image>();
+            img.color = enemyBlipColor;
+            img.raycastTarget = false;
+            enemyBlipPool.Add(img);
+        }
+
+        bool blinkOn = Mathf.Repeat(Time.time * 4f, 1f) < 0.6f;
+        for (int i = 0; i < enemyBlipPool.Count; i++)
+        {
+            Image blip = enemyBlipPool[i];
+            EnemySnake snake = i < count ? EnemySnake.All[i] : null;
+            if (snake != null)
+            {
+                blip.gameObject.SetActive(true);
+                blip.rectTransform.anchoredPosition = WorldToMinimap(snake.WorldPosition, center);
+                // Hunting snakes blink bright red so you know they're coming
+                blip.color = snake.IsChasing ? (blinkOn ? new Color(1f, 0.25f, 0.25f) : enemyBlipColor) : enemyBlipColor;
+            }
+            else
+            {
+                blip.gameObject.SetActive(false);
+            }
+        }
+    }
+
+    private Vector2 WorldToMinimap(Vector3 worldPos, Vector3 center)
+    {
+        float normX = Mathf.Clamp01((worldPos.x - center.x + radarRange.x) / (radarRange.x * 2f));
+        float normY = Mathf.Clamp01((worldPos.z - center.z + radarRange.y) / (radarRange.y * 2f));
 
         float innerWidth = mapSize.x - padding * 2f;
         float innerHeight = mapSize.y - padding * 2f;
